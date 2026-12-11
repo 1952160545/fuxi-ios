@@ -1,0 +1,39 @@
+name: Build fuxid (iOS arm64 helper daemon)
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 30
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: harness
+          persist-credentials: false
+      - name: Compile and sign
+        shell: bash
+        run: |
+          set -euo pipefail
+          xcodebuild -version || true
+          SDK=$(xcrun --sdk iphoneos --show-sdk-path)
+          echo "SDK=$SDK"
+          mkdir -p out
+          xcrun --sdk iphoneos clang -arch arm64 -miphoneos-version-min=16.0 -O2 -Wall \
+            -o out/fuxid harness/tools/fuxid/fuxid.c
+          codesign --force --sign - --timestamp=none out/fuxid
+          echo "== verify =="
+          file out/fuxid
+          otool -l out/fuxid | grep -A4 LC_BUILD_VERSION
+          codesign -dvv out/fuxid 2>&1 | head -8
+          shasum -a 256 out/fuxid | tee out/SHA256SUMS
+          cp harness/tools/fuxid/com.fuxi.fuxid.plist out/
+          cp harness/tools/fuxid/fuxid.c out/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fuxid
+          path: out/
+          retention-days: 7
