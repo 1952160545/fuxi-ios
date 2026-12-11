@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>com.fuxi.fuxid</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>/usr/local/sbin/fuxid</string>
+		<string>2022</string>
+	</array>
+	<key>RunAtLoad</key>
+	<true/>
+	<key>KeepAlive</key>
+	<true/>
+	<key>UserName</key>
+	<string>root</string>
+	<key>Umask</key>
+	<integer>18</integer>
+	<key>StandardOutPath</key>
+	<string>/private/var/log/fuxid.out</string>
+	<key>StandardErrorPath</key>
+	<string>/private/var/log/fuxid.err</string>
+	<key>ProcessType</key>
+	<string>Interactive</string>
+</dict>
+</plist>
