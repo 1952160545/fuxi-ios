@@ -40,11 +40,23 @@ jobs:
         run: |
           set -euo pipefail
           NEW_NM=e6fc48081f8ccf01c17d11fe4aabb98128549158
-          for f in source/tools/ci/pins.env source/tools/build-fuxi-nativemetal.py; do
-            [ -f "$f" ] || continue
-            sed -i -E "s/(NATIVEMETAL_SHA[^=]*=[[:space:]]*['\"]?)[0-9a-f]{40}/\1$NEW_NM/g" "$f" || true
-            grep -n "NATIVEMETAL_SHA" "$f" || true
-          done
+          python3 - "$NEW_NM" <<'PY'
+          import re, sys, pathlib
+          new = sys.argv[1]
+          targets = ['source/tools/ci/pins.env', 'source/tools/build-fuxi-nativemetal.py']
+          pat = re.compile(r'(NATIVEMETAL_SHA\s*=\s*[\'"]?)[0-9a-f]{40}')
+          for t in targets:
+              p = pathlib.Path(t)
+              if not p.is_file():
+                  print('skip', t)
+                  continue
+              s = p.read_text()
+              s2, n = pat.subn(lambda m: m.group(1) + new, s)
+              p.write_text(s2)
+              print(t, 'rewrites', n)
+          PY
+          echo "--- resulting pin"
+          grep -n "NATIVEMETAL_SHA" source/tools/ci/pins.env || true
           echo "--- verify remote has it"
           git ls-remote https://github.com/UniXNU/NativeMetal.git | grep "$NEW_NM"
       - name: Show toolchain
