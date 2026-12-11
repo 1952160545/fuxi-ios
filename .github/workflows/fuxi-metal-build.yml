@@ -5,7 +5,7 @@ on:
       targets:
         description: Space separated subset of metal mesa nativemetal tools
         type: string
-        default: 'metal mesa'
+        default: 'metal mesa nativemetal'
 permissions:
   contents: read
 jobs:
@@ -35,6 +35,18 @@ jobs:
           git -C source apply --check ../harness/patches/fuxi-copy-span-builder.patch
           git -C source apply ../harness/patches/fuxi-copy-span-builder.patch
           python3 harness/tests/test-native-patch-stack.py source
+      - name: Repin NativeMetal to a live commit
+        shell: bash
+        run: |
+          set -euo pipefail
+          NEW_NM=e6fc48081f8ccf01c17d11fe4aabb98128549158
+          for f in source/tools/ci/pins.env source/tools/build-fuxi-nativemetal.py; do
+            [ -f "$f" ] || continue
+            sed -i -E "s/(NATIVEMETAL_SHA[^=]*=[[:space:]]*['\"]?)[0-9a-f]{40}/\1$NEW_NM/g" "$f" || true
+            grep -n "NATIVEMETAL_SHA" "$f" || true
+          done
+          echo "--- verify remote has it"
+          git ls-remote https://github.com/UniXNU/NativeMetal.git | grep "$NEW_NM"
       - name: Show toolchain
         shell: bash
         run: |
