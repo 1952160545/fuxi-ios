@@ -1,0 +1,70 @@
+name: Build Fuxi metal userland
+on:
+  workflow_dispatch:
+    inputs:
+      targets:
+        description: Space separated subset of metal mesa nativemetal tools
+        type: string
+        default: 'metal mesa'
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 300
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
+      FUXI_CI_TESTS: full
+    steps:
+      - name: Check out harness
+        uses: actions/checkout@v4
+        with:
+          path: harness
+          persist-credentials: false
+      - name: Fetch exact public source
+        shell: bash
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source remote add origin https://github.com/zgl97/ios-fuxi.git
+          git -C source fetch --no-tags --depth=1 origin 4b8faded6e76a4730832144fc3cae34c4419fa51
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = 4b8faded6e76a4730832144fc3cae34c4419fa51
+          git -C source apply --check ../harness/patches/native-patch-stack.patch
+          git -C source apply ../harness/patches/native-patch-stack.patch
+          git -C source apply --check ../harness/patches/fuxi-copy-span-builder.patch
+          git -C source apply ../harness/patches/fuxi-copy-span-builder.patch
+          python3 harness/tests/test-native-patch-stack.py source
+      - name: Show toolchain
+        shell: bash
+        run: |
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-path
+          command -v rustup && rustup --version || echo "no rustup"
+      - name: Build targets
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd source
+          for t in ${{ inputs.targets }}; do
+            echo "=== building $t ==="
+            bash tools/ci/build.sh "$t"
+          done
+      - name: Collect outputs
+        if: always()
+        shell: bash
+        run: |
+          mkdir -p out
+          for d in source/tools/out/ci/*/; do
+            [ -d "$d" ] || continue
+            cp -R "$d" out/ || true
+          done
+          du -sh out/* 2>/dev/null || true
+      - name: Upload outputs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fuxi-metal-userland
+          path: out/
+          if-no-files-found: warn
+          retention-days: 7
