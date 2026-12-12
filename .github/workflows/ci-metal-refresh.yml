@@ -1,0 +1,102 @@
+name: Rebuild scyx FuxiMetal (isolated refresh)
+'on':
+  workflow_dispatch:
+    inputs:
+      build_native:
+        description: 'Also try original NativeMetal pin (fails closed if unavailable; never repins)'
+        type: boolean
+        default: false
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 180
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
+      FUXI_CI_TESTS: full
+      SOURCE_SHA: c575a6bc96d0efc60af112996b766183c898ad92
+    steps:
+      - name: Fetch exact scyx source only
+        shell: bash
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source remote add origin https://github.com/scyx2611/fuxi-ios.git
+          git -C source sparse-checkout init --no-cone
+          git -C source sparse-checkout set --no-cone /work/adsp-battery/ksrc/ /patches/native-patch-stack.patch
+          git -C source -c protocol.version=2 fetch --filter=blob:none --no-tags --depth=1 origin "$SOURCE_SHA"
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = "$SOURCE_SHA"
+          mkdir -p evidence
+          git -C source log -1 --format=fuller > evidence/source.txt
+          cp source/work/adsp-battery/ksrc/tools/ci/pins.env evidence/pins.env
+          git -C source status --porcelain > evidence/source-status-before.txt
+      - name: Verify toolchain and build current ksrc frontend
+        shell: bash
+        run: |
+          set -euo pipefail
+          export PATH="$HOME/.cargo/bin:$PATH"
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-path
+          command -v rustup
+          command -v cmake
+          command -v ninja
+          cd source/work/adsp-battery/ksrc
+          bash -n tools/ci/build.sh tools/build-fuxi-metal.sh
+          bash tools/ci/build.sh metal --dry-run
+          bash tools/ci/build.sh metal
+      - name: Optional original-pin NativeMetal (not certified Stick14)
+        if: ${{ inputs.build_native }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          export PATH="$HOME/.cargo/bin:$PATH"
+          cd source/work/adsp-battery/ksrc
+          source tools/ci/pins.env
+          # a96fec... was absent from upstream on 2026-12-12. Never substitute
+          # e6fc... or latest HEAD: either changes NativeMetal compatibility.
+          git init ../../../native-pin-preflight
+          git -C ../../../native-pin-preflight remote add origin https://github.com/UniXNU/NativeMetal.git
+          git -C ../../../native-pin-preflight fetch --no-tags --depth=1 origin "$NATIVEMETAL_SHA" || {
+            echo "::error::Original NativeMetal pin $NATIVEMETAL_SHA is unavailable. FuxiMetal remains in its own artifact; recover exact Stick14 source before retrying."
+            exit 1
+          }
+          # Known builder fix: include patch-added untracked files in strict
+          # patch-stack verification. Apply only inside this ephemeral checkout.
+          (cd ../../.. && git apply --check --directory=work/adsp-battery/ksrc patches/native-patch-stack.patch)
+          (cd ../../.. && git apply --directory=work/adsp-battery/ksrc patches/native-patch-stack.patch)
+          bash tools/ci/build.sh nativemetal
+      - name: Preserve provenance and checksums
+        if: always()
+        shell: bash
+        run: |
+          mkdir -p evidence
+          git -C source diff --binary > evidence/ci-only-changes.patch
+          for target in metal nativemetal; do
+            p="source/work/adsp-battery/ksrc/tools/out/ci/$target"
+            if [ -f "$p/SHA256SUMS" ]; then (cd "$p" && shasum -a 256 -c SHA256SUMS); fi
+          done
+      - name: Upload FuxiMetal refresh
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: scyx-fuximetal-c575a6b
+          path: source/work/adsp-battery/ksrc/tools/out/ci/metal/
+          if-no-files-found: warn
+          retention-days: 14
+      - name: Upload optional NativeMetal separately
+        if: ${{ always() && inputs.build_native }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: scyx-nativemetal-original-pin-not-stick14-certified
+          path: source/work/adsp-battery/ksrc/tools/out/ci/nativemetal/
+          if-no-files-found: warn
+          retention-days: 14
+      - name: Upload provenance
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: scyx-metal-refresh-provenance
+          path: evidence/
+          retention-days: 14
